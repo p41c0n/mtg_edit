@@ -54,11 +54,13 @@ def fmt(t):
     return f'{h}:{m:02d}:{s:04.1f}' if h else f'{m}:{s:04.1f}'
 
 
-POPUP_KINDS = ('land', 'spell', 'trigger')
+POPUP_KINDS = ('land', 'spell', 'trigger', 'activated')
+STAMPS = {'trigger': '#c92a2a', 'activated': '#1c64c9'}    # stamp box colours
 
 
 def popup_seconds(n, kind):
-    return {'land': n.land_seconds, 'spell': n.spell_seconds, 'trigger': n.trigger_seconds}[kind]
+    return {'land': n.land_seconds, 'spell': n.spell_seconds, 'trigger': n.trigger_seconds,
+            'activated': n.activated_seconds}[kind]
 
 
 def even(x):
@@ -90,9 +92,11 @@ class Notes:
     land_seconds: float = 3.0
     spell_seconds: float = 5.0
     trigger_seconds: float = 5.0
+    activated_seconds: float = 5.0
     card_height: float = 0.62
     turn_label: str = 'Turn'
     trigger_label: str = 'Trigger'
+    activated_label: str = 'Activated'
     music: Path = None
     music_volume: float = 1.0
     table_audio: float = None
@@ -101,7 +105,7 @@ class Notes:
     outro: list = field(default_factory=list)
     promos: list = field(default_factory=list)    # (raw time, file, seconds or None)
     turns: list = field(default_factory=list)     # (number, raw time)
-    popups: list = field(default_factory=list)    # (raw time, 'land'|'spell', card)
+    popups: list = field(default_factory=list)    # (raw time, 'land'|'spell'|'trigger'|'activated', card)
     keeps: list = field(default_factory=list)     # (from, to)
     skips: list = field(default_factory=list)
 
@@ -129,7 +133,7 @@ def load_notes(path):
         return q
 
     numbers = {'rotate', 'zoom', 'crop_x', 'crop_y', 'keep_ratio', 'min_gap', 'min_segment', 'land_seconds',
-               'spell_seconds', 'trigger_seconds', 'card_height', 'music_volume', 'table_audio'}
+               'spell_seconds', 'trigger_seconds', 'activated_seconds', 'card_height', 'music_volume', 'table_audio'}
     auto_turn = 0
     for no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
         line = re.sub(r'(^|\s)#(\s.*)?$', '', line).strip()     # '# comment', but not '#a6e3a1'
@@ -149,7 +153,7 @@ def load_notes(path):
                 setattr(n, key, float(rest))
             except ValueError:
                 die(f'{where}: "{rest}" is not a number')
-        elif key in ('turn_label', 'trigger_label'):
+        elif key in ('turn_label', 'trigger_label', 'activated_label'):
             setattr(n, key, rest)
         elif key == 'player':
             corner, _, desc = rest.partition(' ')
@@ -544,13 +548,14 @@ def render_game(n, info, part, out, size, enc, work, font, cards_dir, gpu):
     fs3 = round(ph * 0.12)
     for k, (s, d, card, kind, _) in enumerate(part['pops'], 1):
         imgs += ['-i', card_image(card, n, cards_dir)]
-        if kind != 'trigger':
+        if kind not in STAMPS:
             graph.append(f'[{k}:v]scale=-2:{ph},format=rgba[c{k}]')
-        else:                                           # red "Trigger" stamp rising at 45 degrees
+        else:                                           # "Trigger"/"Activated" stamp rising at 45 degrees
+            label, colour = getattr(n, f'{kind}_label'), STAMPS[kind]
             graph.append(f'[{k}:v]scale=-2:{ph},format=rgba[card{k}]')
             graph.append(f'color=c=black@0:s={ph}x{ph}:r=1:d=1,format=rgba,'
-                         f'drawtext=fontfile={quoted(font)}:textfile={textfile(n.trigger_label)}'
-                         f':fontsize={fs3}:fontcolor=white:box=1:boxcolor=#c92a2a@0.92'
+                         f'drawtext=fontfile={quoted(font)}:textfile={textfile(label)}'
+                         f':fontsize={fs3}:fontcolor=white:box=1:boxcolor={colour}@0.92'
                          f':boxborderw={round(fs3 * 0.3)}:x=(w-tw)/2:y=(h-th)/2,'
                          f'rotate=-PI/4:c=black@0[stamp{k}]')
             graph.append(f'[card{k}][stamp{k}]overlay=x=(main_w-overlay_w)/2'
