@@ -1,0 +1,7 @@
+# Only the tool itself is tracked. Videos, notes of real games, caches,
+# card images and render outputs stay local.
+*
+!.gitignore
+!mtgedit.py
+!example.notes
+!readme.txt

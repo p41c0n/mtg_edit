@@ -1,0 +1,58 @@
+# mtgedit notes file - one game per file.        Run:  ./mtgedit.py example.notes
+# Times are positions in the RAW video: 12:34, 1:02:03 or plain seconds.
+# Lines starting with "# " are comments.
+
+video   IMG_0151.MOV
+start   7:45            # first moment of the game (skips shuffling and mulligans)
+end     64:50           # last moment you want to show
+
+# Camera correction (measured for Spiel 23): straighten, then zoom in to hide the edges
+rotate  0.0             # degrees, positive = clockwise, 0.5 in Spiel 23
+zoom    1.00
+crop_x  0.85           # where the zoomed picture sits: 0 = left, 0.5 = centre, 1 = right
+crop_y  1           # 0 = top, 0.5 = centre, 1 = bottom (Spiel 21 used crop_x 0.85, crop_y 1)
+
+# Corner tags:  player <tl|tr|bl|br>  Name | Commander | colour (optional)
+player  tl  Maurice | Lathril, Blade of the Elves
+player  tr  Martin  | Kykar, Wind's Fury
+player  bl  Bruno   | Kenrith, the Returned King
+player  br  Denno   | Vivi Ornitier
+
+# Clips around the game. Images get a duration in seconds, videos play in full
+# (or add seconds to shorten them).
+# intro   assets/starthand_bruno.png 4
+# intro   assets/starthand_denno.png 4
+# intro   assets/starthand_maurice.png 4
+# intro   assets/starthand_martin.png 5
+# promo   26:00 assets/podcast.mp4        # inserted at the first cut after 26:00
+# outro   assets/outro.png 15
+# music   assets/music.mp3 0.8            # optional volume; table sound is then muted
+# table_audio 0.3                         # ...or keep it quietly under the music
+
+# Turns: "turn 8:05" counts up by itself, "turn 3 14:30" sets the number.
+turn    7:45
+# turn  10:20
+# turn  14:30
+
+# Card pop-ups: land = 3 s, spell = 5 s. Name as on Scryfall (small typos are OK)
+# or a path to your own image.
+spell   8:31  Allosaurus Shepherd
+land    8:42  Glacial Fortress
+spell   9:40  Mana Vault
+spell   10:26 Throne of the God-Pharaoh
+land    11:09 Rugged Prairie
+land    13:28 Breeding Pool
+
+# Manual corrections
+# keep  30:00-30:40     # always keep this part
+# skip  41:00-42:30     # always remove this part (e.g. a toilet break)
+
+# Tuning (defaults shown, match your Spiel 23 edit)
+# keep_ratio   0.32     # share of the game that is kept
+# min_gap      6        # shorter pauses than this are not cut (seconds)
+# min_segment  5        # shorter active moments than this are dropped (seconds)
+# land_seconds 3
+# spell_seconds 5
+# card_height  0.62     # pop-up height as part of the picture height
+# turn_label   Turn     # e.g. "Zug"
+# font         /usr/share/fonts/noto/NotoSans-Bold.ttf
