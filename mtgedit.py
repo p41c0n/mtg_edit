@@ -54,6 +54,13 @@ def fmt(t):
     return f'{h}:{m:02d}:{s:04.1f}' if h else f'{m}:{s:04.1f}'
 
 
+POPUP_KINDS = ('land', 'spell', 'trigger')
+
+
+def popup_seconds(n, kind):
+    return {'land': n.land_seconds, 'spell': n.spell_seconds, 'trigger': n.trigger_seconds}[kind]
+
+
 def even(x):
     return int(x) // 2 * 2
 
@@ -82,8 +89,10 @@ class Notes:
     min_segment: float = 5.0
     land_seconds: float = 3.0
     spell_seconds: float = 5.0
+    trigger_seconds: float = 5.0
     card_height: float = 0.62
     turn_label: str = 'Turn'
+    trigger_label: str = 'Trigger'
     music: Path = None
     music_volume: float = 1.0
     table_audio: float = None
@@ -120,7 +129,7 @@ def load_notes(path):
         return q
 
     numbers = {'rotate', 'zoom', 'crop_x', 'crop_y', 'keep_ratio', 'min_gap', 'min_segment', 'land_seconds',
-               'spell_seconds', 'card_height', 'music_volume', 'table_audio'}
+               'spell_seconds', 'trigger_seconds', 'card_height', 'music_volume', 'table_audio'}
     auto_turn = 0
     for no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
         line = re.sub(r'(^|\s)#(\s.*)?$', '', line).strip()     # '# comment', but not '#a6e3a1'
@@ -140,8 +149,8 @@ def load_notes(path):
                 setattr(n, key, float(rest))
             except ValueError:
                 die(f'{where}: "{rest}" is not a number')
-        elif key == 'turn_label':
-            n.turn_label = rest
+        elif key in ('turn_label', 'trigger_label'):
+            setattr(n, key, rest)
         elif key == 'player':
             corner, _, desc = rest.partition(' ')
             corner = corner.lower()
@@ -170,7 +179,7 @@ def load_notes(path):
             else:
                 die(f'{where}: write "turn 8:05" or "turn 3 14:30"')
             n.turns.append((auto_turn, parse_time(toks[-1], where)))
-        elif key in ('land', 'spell'):
+        elif key in POPUP_KINDS:
             t, _, card = rest.partition(' ')
             if not card.strip():
                 die(f'{where}: card name missing')
@@ -333,7 +342,7 @@ def plan(n, act, dur):
         for i in range(idx(a), idx(b)):
             arr[i] = val
     for t, kind, _ in n.popups:
-        mark(forced, t - 2, t + (n.land_seconds if kind == 'land' else n.spell_seconds) + 2)
+        mark(forced, t - 2, t + popup_seconds(n, kind) + 2)
     for _, t in n.turns:
         mark(forced, t - 1, t + 4)
     for a, b in n.keeps:
@@ -425,8 +434,7 @@ def build_timeline(n, segs, info):
         pops = []
         for t, k, card in n.popups:
             if lo < t <= hi:
-                pops.append((to_local(x, t), n.land_seconds if k == 'land' else n.spell_seconds,
-                             card, k, t))
+                pops.append((to_local(x, t), popup_seconds(n, k), card, k, t))
         starts = [(to_local(x, t) if t > x[0][0] else 0.0, num) for num, t in n.turns if t <= hi]
         dur = sum(b - a for a, b in x)
         turns = []                                       # (from, to, number)
@@ -533,9 +541,20 @@ def render_game(n, info, part, out, size, enc, work, font, cards_dir, gpu):
     graph = [v + '[g0]']
     last, imgs = 'g0', []
     ph = even(H * n.card_height)
-    for k, (s, d, card, _, _) in enumerate(part['pops'], 1):
+    fs3 = round(ph * 0.12)
+    for k, (s, d, card, kind, _) in enumerate(part['pops'], 1):
         imgs += ['-i', card_image(card, n, cards_dir)]
-        graph.append(f'[{k}:v]scale=-2:{ph},format=rgba[c{k}]')
+        if kind != 'trigger':
+            graph.append(f'[{k}:v]scale=-2:{ph},format=rgba[c{k}]')
+        else:                                           # red "Trigger" stamp rising at 45 degrees
+            graph.append(f'[{k}:v]scale=-2:{ph},format=rgba[card{k}]')
+            graph.append(f'color=c=black@0:s={ph}x{ph}:r=1:d=1,format=rgba,'
+                         f'drawtext=fontfile={quoted(font)}:textfile={textfile(n.trigger_label)}'
+                         f':fontsize={fs3}:fontcolor=white:box=1:boxcolor=#c92a2a@0.92'
+                         f':boxborderw={round(fs3 * 0.3)}:x=(w-tw)/2:y=(h-th)/2,'
+                         f'rotate=-PI/4:c=black@0[stamp{k}]')
+            graph.append(f'[card{k}][stamp{k}]overlay=x=(main_w-overlay_w)/2'
+                         f':y=(main_h-overlay_h)/2:format=rgb[c{k}]')
         graph.append(f"[{last}][c{k}]overlay=x=(main_w-overlay_w)/2:y=(main_h-overlay_h)/2"
                      f":enable='between(t,{s:.3f},{s + d:.3f})'[g{k}]")
         last = f'g{k}'

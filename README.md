@@ -6,7 +6,8 @@ active parts, and cuts out the dead time. It also adds:
 
 - player name and commander tags in the four corners
 - a "Turn N" banner
-- card pop-ups, with the card images taken from [Scryfall](https://scryfall.com)
+- card pop-ups for played lands and spells, and for triggered effects (with a
+  diagonal "Trigger" stamp), with the card images taken from [Scryfall](https://scryfall.com)
 - intro, promo and outro clips, and background music
 
 You describe each game in a small text file, the *notes file*. Everything else is
@@ -70,6 +71,7 @@ turn    7:45                 # counts up by itself ...
 turn    3 14:30              # ... or set the number
 spell   9:40  Mana Vault     # 5 s pop-up
 land    8:42  Glacial Fortress            # 3 s pop-up
+trigger 12:05 Rhystic Study               # 5 s pop-up with a 45° "Trigger" stamp
 spell   10:26 cards/custom.png            # your own image instead of Scryfall
 
 keep    30:00-30:40          # always keep this part
@@ -90,7 +92,8 @@ is shown.
 | `keep_ratio` | `0.32` | Share of the game that is kept |
 | `min_gap` | `6` | Pauses shorter than this (seconds) are not cut |
 | `min_segment` | `5` | Active moments shorter than this (seconds) are dropped |
-| `land_seconds`, `spell_seconds` | `3`, `5` | Pop-up durations |
+| `land_seconds`, `spell_seconds`, `trigger_seconds` | `3`, `5`, `5` | Pop-up durations |
+| `trigger_label` | `Trigger` | Text of the diagonal stamp on trigger pop-ups |
 | `card_height` | `0.62` | Pop-up height as a share of the picture height |
 | `turn_label` | `Turn` | Banner text, e.g. `Zug` |
 | `table_audio` | `1`, or `0` with music | Volume of the table sound |
@@ -103,7 +106,7 @@ is shown.
    measures how much changes on the table.
 2. **Plan:** the busiest stretches are kept until `keep_ratio` of the game between
    `start` and `end` is reached. Pauses shorter than `min_gap` are bridged, short
-   blips are dropped, and every noted turn, card pop-up and `keep` range is always
+   blips are dropped, and every noted turn, card pop-up (including triggers) and `keep` range is always
    kept. Gameplay plays at normal speed. Dead time is cut, not sped up.
 3. **Render:** the kept parts are cut, straightened and cropped, the overlays are
    drawn, and long games are rendered in chunks. Then the intro, game, promo and
