@@ -80,7 +80,8 @@ skip    41:00-42:30          # always remove this part
 ```
 
 Card names are looked up on Scryfall with fuzzy matching, so small typos are fine.
-Downloaded images are kept in `cards/`. If you have no `turn` lines, no turn banner
+Downloaded images are kept in `cards/`. Pop-ups are never cut. If two of them
+overlap, the later one waits until the earlier one has ended. If you have no `turn` lines, no turn banner
 is shown.
 
 ### Settings

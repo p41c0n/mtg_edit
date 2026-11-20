@@ -203,7 +203,16 @@ def load_notes(path):
         if not 0 <= getattr(n, key) <= 1:
             die(f'{path.name}: {key} must be between 0 and 1')
     n.turns.sort(key=lambda x: x[1])
-    n.popups.sort()
+    n.popups.sort(key=lambda x: x[0])                   # same time: keep the notes order
+    queued, free = [], float('-inf')
+    for t, kind, card in n.popups:                      # one pop-up at a time: overlaps wait their turn
+        if t < free:
+            print(f'  note: {kind} "{card}" at {fmt(t)} overlaps the previous pop-up, '
+                  f'shown at {fmt(free)} instead')
+            t = free
+        queued.append((t, kind, card))
+        free = t + popup_seconds(n, kind)
+    n.popups = queued
     n.promos.sort(key=lambda x: x[0])
     return n
 
@@ -385,10 +394,12 @@ def plan(n, act, dur):
         else:
             hi = mid
     segs = min((build(lo), build(hi)), key=lambda s: abs(kept(s) - target))
-    for t, kind, card in n.popups:
-        if blocked[idx(t)]:
-            print(f'  warning: {kind} "{card}" at {fmt(t)} is outside start/end or in a skip range')
-    return [(a / RATE, b / RATE) for a, b in segs]
+    segs = [(a / RATE, b / RATE) for a, b in segs]
+    for t, kind, card in n.popups:                      # every pop-up must be shown without a cut
+        e = t + popup_seconds(n, kind)
+        if not any(a <= t and e <= b for a, b in segs):
+            print(f'  warning: {kind} "{card}" at {fmt(t)} is cut: it runs past start/end or into a skip range')
+    return segs
 
 
 def to_local(segs, t):
