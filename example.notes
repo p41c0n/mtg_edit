@@ -50,7 +50,9 @@ land    13:28 Breeding Pool
 # skip  41:00-42:30     # always remove this part (e.g. a toilet break)
 
 # Tuning (defaults shown, match your Spiel 23 edit)
-# keep_ratio   0.32     # share of the game that is kept
+# keep_ratio   0.32     # share of the game that is kept (after the early game)
+# early_game   17:45    # raw time where the early turns end (default: start + 10 minutes)
+# early_keep   0.85     # share of the early game that is kept
 # min_gap      6        # shorter pauses than this are not cut (seconds)
 # min_segment  5        # shorter active moments than this are dropped (seconds)
 # land_seconds 3

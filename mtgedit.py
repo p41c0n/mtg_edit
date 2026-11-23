@@ -54,6 +54,7 @@ def fmt(t):
     return f'{h}:{m:02d}:{s:04.1f}' if h else f'{m}:{s:04.1f}'
 
 
+EARLY_DEFAULT = 600.0                    # early game: first 10 minutes after start
 POPUP_KINDS = ('land', 'spell', 'trigger', 'activated')
 STAMPS = {'trigger': '#c92a2a', 'activated': '#1c64c9'}    # stamp box colours
 
@@ -87,6 +88,8 @@ class Notes:
     crop_x: float = 0.5      # where the zoomed crop sits: 0 = left edge, 0.5 = centre, 1 = right edge
     crop_y: float = 0.5      # 0 = top edge, 0.5 = centre, 1 = bottom edge
     keep_ratio: float = 0.32
+    early_game: float = None     # raw time where the early turns end (default: start + 10 minutes)
+    early_keep: float = 0.85     # share of the early game that is kept
     min_gap: float = 6.0
     min_segment: float = 5.0
     land_seconds: float = 3.0
@@ -132,7 +135,7 @@ def load_notes(path):
             die(f'{where}: file not found: {q}')
         return q
 
-    numbers = {'rotate', 'zoom', 'crop_x', 'crop_y', 'keep_ratio', 'min_gap', 'min_segment', 'land_seconds',
+    numbers = {'rotate', 'zoom', 'crop_x', 'crop_y', 'keep_ratio', 'early_keep', 'min_gap', 'min_segment', 'land_seconds',
                'spell_seconds', 'trigger_seconds', 'activated_seconds', 'card_height', 'music_volume', 'table_audio'}
     auto_turn = 0
     for no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
@@ -146,7 +149,7 @@ def load_notes(path):
             n.video = file(rest, where)
         elif key == 'font':
             n.font = file(rest, where)
-        elif key in ('start', 'end'):
+        elif key in ('start', 'end', 'early_game'):
             setattr(n, key, parse_time(rest, where))
         elif key in numbers:
             try:
@@ -199,7 +202,7 @@ def load_notes(path):
         die(f'{path.name}: the "video" line is missing')
     if n.zoom < 1:
         die(f'{path.name}: zoom must be 1 or more')
-    for key in ('crop_x', 'crop_y'):
+    for key in ('crop_x', 'crop_y', 'keep_ratio', 'early_keep'):
         if not 0 <= getattr(n, key) <= 1:
             die(f'{path.name}: {key} must be between 0 and 1')
     n.turns.sort(key=lambda x: x[1])
@@ -365,9 +368,12 @@ def plan(n, act, dur):
     forced = [f and not b for f, b in zip(forced, blocked)]
     gap, seg, burst, pad = (int(x * RATE) for x in (n.min_gap, n.min_segment, MIN_BURST, PAD))
 
-    def build(thr):
+    early = n.early_game if n.early_game is not None else s0 + EARLY_DEFAULT
+    e = max(idx(s0), min(idx(s1), idx(early)))         # early turns are short and quiet: own keep share
+
+    def build(thr, thr_early):
         mask = [False] * N
-        for a, b in runs([sm[i] > thr and not blocked[i] for i in range(N)]):
+        for a, b in runs([sm[i] > (thr_early if i < e else thr) and not blocked[i] for i in range(N)]):
             if b - a >= burst:
                 mask[a:b] = [True] * (b - a)
         mask = [m or f for m, f in zip(mask, forced)]
@@ -384,16 +390,24 @@ def plan(n, act, dur):
                 mask[a:b] = [True] * (b - a)
         return runs([m and not bl for m, bl in zip(mask, blocked)])
 
-    target = n.keep_ratio * (s1 - s0) * RATE
-    kept = lambda segs: sum(b - a for a, b in segs)
-    lo, hi = min(sm), max(sm) + 1
-    for _ in range(30):
-        mid = (lo + hi) / 2
-        if kept(build(mid)) > target:
-            lo = mid
-        else:
-            hi = mid
-    segs = min((build(lo), build(hi)), key=lambda s: abs(kept(s) - target))
+    def kept(segs, a, b):
+        return sum(max(0, min(y, b) - max(x, a)) for x, y in segs)
+
+    def fit(make, a, b, ratio):
+        target = ratio * (b - a)
+        lo, hi = min(sm), max(sm) + 1
+        for _ in range(30):
+            mid = (lo + hi) / 2
+            if kept(make(mid), a, b) > target:
+                lo = mid
+            else:
+                hi = mid
+        return min((lo, hi), key=lambda t: abs(kept(make(t), a, b) - target))
+
+    top = max(sm) + 1
+    thr_early = fit(lambda t: build(top, t), idx(s0), e, n.early_keep) if e > idx(s0) else top
+    thr = fit(lambda t: build(t, thr_early), e, idx(s1), n.keep_ratio) if e < idx(s1) else top
+    segs = build(thr, thr_early)
     segs = [(a / RATE, b / RATE) for a, b in segs]
     for t, kind, card in n.popups:                      # every pop-up must be shown without a cut
         e = t + popup_seconds(n, kind)

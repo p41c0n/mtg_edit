@@ -91,7 +91,9 @@ is shown.
 | `rotate` | `0` | Straighten the camera, in degrees (positive = clockwise) |
 | `zoom` | `1` | Zoom in to hide the table edges (e.g. `1.03`) |
 | `crop_x`, `crop_y` | `0.5` | Where the zoomed picture sits: 0 = left/top, 0.5 = centre, 1 = right/bottom |
-| `keep_ratio` | `0.32` | Share of the game that is kept |
+| `keep_ratio` | `0.32` | Share of the game that is kept (after the early game) |
+| `early_game` | `start` + 10:00 | Raw time where the early turns end, e.g. `13:00` |
+| `early_keep` | `0.85` | Share of the early game that is kept. The first turns are short and quiet, so they get their own share |
 | `min_gap` | `6` | Pauses shorter than this (seconds) are not cut |
 | `min_segment` | `5` | Active moments shorter than this (seconds) are dropped |
 | `land_seconds`, `spell_seconds`, `trigger_seconds`, `activated_seconds` | `3`, `5`, `5`, `5` | Pop-up durations |
@@ -108,7 +110,8 @@ is shown.
 1. **Analyse:** ffmpeg compares consecutive frames four times per second and
    measures how much changes on the table.
 2. **Plan:** the busiest stretches are kept until `keep_ratio` of the game between
-   `start` and `end` is reached. Pauses shorter than `min_gap` are bridged, short
+   `early_game` and `end` is reached. The early game (by default the first 10 minutes)
+   is cut much less, so that `early_keep` of it is kept. Pauses shorter than `min_gap` are bridged, short
    blips are dropped, and every noted turn, card pop-up (including triggers and activations) and `keep` range is always
    kept. Gameplay plays at normal speed. Dead time is cut, not sped up.
 3. **Render:** the kept parts are cut, straightened and cropped, the overlays are
