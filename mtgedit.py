@@ -55,6 +55,7 @@ def fmt(t):
 
 
 EARLY_DEFAULT = 600.0                    # early game: first 10 minutes after start
+MIN_SPACE = 2.0                          # seconds between two kept parts, at least
 POPUP_KINDS = ('land', 'spell', 'trigger', 'activated')
 STAMPS = {'trigger': '#c92a2a', 'activated': '#1c64c9'}    # stamp box colours
 
@@ -90,6 +91,8 @@ class Notes:
     keep_ratio: float = 0.32
     early_game: float = None     # raw time where the early turns end (default: start + 10 minutes)
     early_keep: float = 0.85     # share of the early game that is kept
+    snap: float = 2.0            # move each cut up to this many seconds to a calm moment (0 = off)
+    crossfade: float = 0.4       # fade between kept parts in seconds (0 = hard cuts)
     min_gap: float = 6.0
     min_segment: float = 5.0
     land_seconds: float = 3.0
@@ -135,7 +138,7 @@ def load_notes(path):
             die(f'{where}: file not found: {q}')
         return q
 
-    numbers = {'rotate', 'zoom', 'crop_x', 'crop_y', 'keep_ratio', 'early_keep', 'min_gap', 'min_segment', 'land_seconds',
+    numbers = {'rotate', 'zoom', 'crop_x', 'crop_y', 'keep_ratio', 'early_keep', 'snap', 'crossfade', 'min_gap', 'min_segment', 'land_seconds',
                'spell_seconds', 'trigger_seconds', 'activated_seconds', 'card_height', 'music_volume', 'table_audio'}
     auto_turn = 0
     for no, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
@@ -270,11 +273,16 @@ def encoders(cpu, preview):
         e = (['-c:v', 'h264_nvenc', '-preset', 'p2', '-rc', 'vbr', '-cq', '27', '-b:v', '0'] if nv
              else ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '27'])
         return e, e
-    inter = (['-c:v', 'hevc_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '16', '-b:v', '0'] if nv
-             else ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14'])
-    final = (['-c:v', 'hevc_nvenc', '-preset', 'p6', '-rc', 'vbr', '-cq', '21', '-b:v', '0',
-              '-tag:v', 'hvc1'] if nv
-             else ['-c:v', 'libx265', '-preset', 'medium', '-crf', '21', '-tag:v', 'hvc1'])
+    # 10 bit avoids banding on the plain mats and in fades; adaptive quantisation keeps card detail
+    aq = ['-spatial-aq', '1', '-temporal-aq', '1', '-rc-lookahead', '32']
+    ten = ['-pix_fmt', 'p010le', '-profile:v', 'main10']
+    inter = (['-c:v', 'hevc_nvenc', '-preset', 'p5', '-tune', 'hq', '-rc', 'vbr', '-cq', '12', '-b:v', '0',
+              *aq, *ten] if nv
+             else ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10'])
+    final = (['-c:v', 'hevc_nvenc', '-preset', 'p7', '-tune', 'hq', '-multipass', 'fullres', '-rc', 'vbr',
+              '-cq', '18', '-b:v', '0', *aq, *ten, '-tag:v', 'hvc1'] if nv
+             else ['-c:v', 'libx265', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p10le',
+                   '-tag:v', 'hvc1'])
     return inter, final
 
 
@@ -367,6 +375,7 @@ def plan(n, act, dur):
         mark(blocked, a, b)
     forced = [f and not b for f, b in zip(forced, blocked)]
     gap, seg, burst, pad = (int(x * RATE) for x in (n.min_gap, n.min_segment, MIN_BURST, PAD))
+    calm = [sum(act[max(0, i - 2):i + 3]) / len(act[max(0, i - 2):i + 3]) for i in range(N)]
 
     early = n.early_game if n.early_game is not None else s0 + EARLY_DEFAULT
     e = max(idx(s0), min(idx(s1), idx(early)))         # early turns are short and quiet: own keep share
@@ -388,7 +397,7 @@ def plan(n, act, dur):
             if b - a >= seg or any(forced[a:b]):
                 a, b = max(0, a - pad), min(N, b + pad)
                 mask[a:b] = [True] * (b - a)
-        return runs([m and not bl for m, bl in zip(mask, blocked)])
+        return snap_cuts(n, runs([m and not bl for m, bl in zip(mask, blocked)]), calm, forced, blocked)
 
     def kept(segs, a, b):
         return sum(max(0, min(y, b) - max(x, a)) for x, y in segs)
@@ -414,6 +423,35 @@ def plan(n, act, dur):
         if not any(a <= t and e <= b for a, b in segs):
             print(f'  warning: {kind} "{card}" at {fmt(t)} is cut: it runs past start/end or into a skip range')
     return segs
+
+
+def snap_cuts(n, segs, calm, forced, blocked):
+    """Move every cut to the calmest moment within n.snap seconds, so cuts don't land mid-movement.
+    Forced parts (pop-ups, turns, keeps) stay inside, and parts never get closer than MIN_SPACE."""
+    N, reach = len(calm), int(n.snap * RATE)
+    if not reach:
+        return segs
+    space = int(max(MIN_SPACE, n.crossfade + 1) * RATE)
+
+    def best(lo, hi, orig):
+        cands = [i for i in range(lo, hi + 1) if 0 <= i < N]
+        return min(cands, key=lambda i: (round(calm[i], 3), abs(i - orig))) if cands else orig
+
+    out = []
+    for k, (a, b) in enumerate(segs):
+        f = [i for i in range(a, b) if forced[i]]
+        prev_end = out[-1][1] if out else 0
+        next_start = segs[k + 1][0] if k + 1 < len(segs) else N
+        lo = max(a - reach, prev_end + space)
+        while lo < a and any(blocked[lo:a]):            # don't grow into a skip range or past start
+            lo += 1
+        na = best(lo, min(a + reach, f[0] if f else b - 1), a)
+        hi = min(b + reach, next_start - space)
+        while hi > b and any(blocked[b:hi]):
+            hi -= 1
+        nb = best(max(b - reach, (f[-1] + 1) if f else na + 1, na + 1), hi, b)
+        out.append([na, max(nb, na + 1)])
+    return out
 
 
 def to_local(segs, t):
@@ -549,7 +587,26 @@ def render_game(n, info, part, out, size, enc, work, font, cards_dir, gpu):
     fs1, fs2, bb = round(H * 0.024), round(H * 0.016), max(2, round(H * 0.006))
     h1, h2 = fs1 + 2 * bb, fs2 + 2 * bb
     dt = f'drawtext=fontfile={quoted(font)}:fontcolor=black:box=1:boxborderw={bb}'
-    v = f"[0:v]fps={OUT_FPS},select='{sel}',setpts=N/{OUT_FPS}/TB"
+    # every kept part as its own branch; a part runs `cf` frames into the gap after it, and those
+    # frames fade into the next part, so the timeline of the edit stays exactly the same
+    fr, k = OUT_FPS, len(segs)
+    cf = round(n.crossfade * fr) if k > 1 else 0
+    fa = [round((a - s0) * fr) for a, _ in segs]
+    fb = [round((b - s0) * fr) for _, b in segs]
+    ends = [fb[i] + (cf if i < k - 1 else 0) for i in range(k)]
+    pre = []
+    if cf:
+        pre.append(f'[0:v]fps={fr},format=yuv420p,split={k}' + ''.join(f'[p{i}]' for i in range(k)))
+        pre += [f'[p{i}]trim=start={fa[i] / fr:.4f}:end={ends[i] / fr:.4f},setpts=PTS-STARTPTS[q{i}]'
+                for i in range(k)]
+        cur, off = 'q0', 0
+        for i in range(1, k):
+            off += fb[i - 1] - fa[i - 1]
+            pre.append(f'[{cur}][q{i}]xfade=transition=fade:duration={cf / fr:.4f}:offset={off / fr:.4f}[x{i}]')
+            cur = f'x{i}'
+        v = f'[{cur}]null'
+    else:
+        v = f"[0:v]fps={fr},select='{sel}',setpts=N/{fr}/TB"
     if n.rotate:
         v += f',rotate={n.rotate}*PI/180:fillcolor=black'
     v += f',{crop_filter(info["w"], info["h"], n)},scale={W}:{H}:flags=lanczos,setsar=1'
@@ -567,7 +624,7 @@ def render_game(n, info, part, out, size, enc, work, font, cards_dir, gpu):
     for a, b, num in part['turns']:
         v += (f",{dt}:textfile={textfile(f'{n.turn_label} {num}')}:fontsize={fs1}"
               f":boxcolor=white@0.95:x=(w-tw)/2:y={bb}:enable='between(t,{a:.3f},{b:.3f})'")
-    graph = [v + '[g0]']
+    graph = pre + [v + '[g0]']
     last, imgs = 'g0', []
     ph = even(H * n.card_height)
     fs3 = round(ph * 0.12)
@@ -589,14 +646,23 @@ def render_game(n, info, part, out, size, enc, work, font, cards_dir, gpu):
                      f":enable='between(t,{s:.3f},{s + d:.3f})'[g{k}]")
         last = f'g{k}'
     graph.append(f'[{last}]format=yuv420p[vout]')
-    if info['audio']:
+    if info['audio'] and cf:
+        graph.append(f'[0:a]aresample=48000,asplit={k}' + ''.join(f'[r{i}]' for i in range(k)))
+        graph += [f'[r{i}]atrim=start={fa[i] / fr:.4f}:end={ends[i] / fr:.4f},asetpts=PTS-STARTPTS[u{i}]'
+                  for i in range(k)]
+        cur = 'u0'
+        for i in range(1, k):
+            graph.append(f'[{cur}][u{i}]acrossfade=d={cf / fr:.4f}[y{i}]')
+            cur = f'y{i}'
+        graph.append(f'[{cur}]anull[aout]')
+    elif info['audio']:
         graph.append(f"[0:a]aselect='{sel}',asetpts=N/SR/TB,aresample=48000[aout]")
     else:
         graph.append(f'anullsrc=r=48000:cl=stereo:d={part["dur"]:.3f}[aout]')
     script = work / f'{out.stem}.filter'
     script.write_text(';\n'.join(graph))
     hw = ['-hwaccel', 'cuda'] if gpu else []
-    ffmpeg(['-ss', f'{s0:.3f}', '-to', f'{segs[-1][1] + 1.0:.3f}', *hw, '-i', n.video, *imgs,
+    ffmpeg(['-ss', f'{s0:.3f}', '-to', f'{segs[-1][1] + 1.0 + n.crossfade:.3f}', *hw, '-i', n.video, *imgs,
             '-/filter_complex', script, '-map', '[vout]', '-map', '[aout]', *enc,
             '-c:a', 'aac', '-b:a', '192k', out], f'rendering {part["label"]}')
     part['file'], part['kind_rendered'] = out, True

@@ -55,6 +55,8 @@ land    13:28 Breeding Pool
 # early_keep   0.85     # share of the early game that is kept
 # min_gap      6        # shorter pauses than this are not cut (seconds)
 # min_segment  5        # shorter active moments than this are dropped (seconds)
+# snap         2        # move cuts up to 2 s to a calm moment (0 = off)
+# crossfade    0.4      # fade between kept parts in seconds (0 = hard cuts)
 # land_seconds 3
 # spell_seconds 5
 # trigger_seconds 5

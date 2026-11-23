@@ -29,7 +29,7 @@ cp example.notes spiel24.notes      # one notes file per game
 
 ./mtgedit.py spiel24.notes --plan-only              # shows what would be kept → spiel24.plan.txt
 ./mtgedit.py spiel24.notes --preview --limit 120    # quick 720p check of the first 2 minutes
-./mtgedit.py spiel24.notes                          # final 4K HEVC → spiel24.mp4
+./mtgedit.py spiel24.notes                          # final 4K 10-bit HEVC → spiel24.mp4
 ```
 
 The first run on a video analyses the table movement, which takes about 7 minutes
@@ -96,6 +96,8 @@ is shown.
 | `early_keep` | `0.85` | Share of the early game that is kept. The first turns are short and quiet, so they get their own share |
 | `min_gap` | `6` | Pauses shorter than this (seconds) are not cut |
 | `min_segment` | `5` | Active moments shorter than this (seconds) are dropped |
+| `snap` | `2` | Move each cut up to this many seconds to the calmest moment nearby (`0` = off) |
+| `crossfade` | `0.4` | Fade between kept parts in seconds (`0` = hard cuts) |
 | `land_seconds`, `spell_seconds`, `trigger_seconds`, `activated_seconds` | `3`, `5`, `5`, `5` | Pop-up durations |
 | `trigger_label` | `Trigger` | Text of the diagonal stamp on trigger pop-ups |
 | `activated_label` | `Activated` | Text of the diagonal stamp on activated-ability pop-ups |
@@ -114,7 +116,9 @@ is shown.
    is cut much less, so that `early_keep` of it is kept. Pauses shorter than `min_gap` are bridged, short
    blips are dropped, and every noted turn, card pop-up (including triggers and activations) and `keep` range is always
    kept. Gameplay plays at normal speed. Dead time is cut, not sped up.
-3. **Render:** the kept parts are cut, straightened and cropped, the overlays are
+   Every cut is then moved (by up to `snap` seconds) to the calmest moment nearby, so
+   cuts don't land in the middle of a hand movement.
+3. **Render:** the kept parts are cut and joined with short crossfades, straightened and cropped, the overlays are
    drawn, and long games are rendered in chunks. Then the intro, game, promo and
    outro are joined and the music is mixed in.
 
